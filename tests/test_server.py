@@ -9,6 +9,7 @@ but coverage does not see them.
 import importlib
 import importlib.metadata
 import logging
+import re
 import sys
 from unittest.mock import MagicMock
 
@@ -27,6 +28,7 @@ SERVER_ENV_VARS = (
     "LIBRENMS_VERIFY_SSL",
     "LIBRENMS_TIMEOUT",
     "READ_ONLY_MODE",
+    "RESOLVE_SHORT_HOSTNAMES",
     "DISABLED_TAGS",
     "RATE_LIMIT_ENABLED",
     "RATE_LIMIT_MAX_REQUESTS",
@@ -131,6 +133,59 @@ async def test_read_only_mode_and_disabled_tags_combine(load_server):
 
     assert "device_get" in names
     assert names.isdisjoint({"ports_list", "port_graph", "device_delete"})
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"READ_ONLY_MODE": "true"},
+        {"DISABLED_TAGS": "alert,alert-rules,alert-templates,bills"},
+        {"DISABLED_TAGS": "ports", "READ_ONLY_MODE": "true"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_instructions_name_no_withheld_tool(load_server, env):
+    """A model offers a change it cannot make when the instructions name its tool."""
+    every_tool = await tool_names(load_server())
+    server = load_server(**env)
+    withheld = every_tool - await tool_names(server)
+    words = set(re.findall(r"\w+", server.mcp.instructions))
+
+    assert withheld
+    assert not withheld & words
+
+
+def test_read_only_instructions_state_the_limit_as_fact(load_server):
+    server = load_server(register_tools=False, READ_ONLY_MODE="true")
+
+    assert "READ-ONLY mode" in server.mcp.instructions
+    assert "whatever the user confirms" in " ".join(server.mcp.instructions.split())
+
+
+def test_default_instructions_claim_no_read_only_mode(load_server):
+    instructions = load_server(register_tools=False).mcp.instructions
+
+    assert "READ-ONLY" not in instructions
+    assert "your tool list is the authority" in instructions
+
+
+@pytest.mark.parametrize(
+    ("resolve", "expected", "absent"),
+    [
+        ("true", "A bare short name", "not a\n  short name"),
+        ("false", "not a\n  short name", "A bare short name"),
+    ],
+)
+def test_instructions_describe_short_name_handling_as_configured(
+    load_server, resolve, expected, absent
+):
+    """The model must not be told short names work when the server rejects them."""
+    instructions = load_server(
+        register_tools=False, RESOLVE_SHORT_HOSTNAMES=resolve
+    ).mcp.instructions
+
+    assert expected in instructions
+    assert absent not in instructions
 
 
 @pytest.mark.parametrize(

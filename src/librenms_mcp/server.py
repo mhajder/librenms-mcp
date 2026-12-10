@@ -83,13 +83,58 @@ if TRANSPORT_CONFIG.http_bearer_token:
         }
     )
 
+# The instructions deliberately name no tool that READ_ONLY_MODE or
+# DISABLED_TAGS can withhold. The client already sends the model the tools it
+# can call; a second, static list here contradicts that one whenever tools are
+# hidden, and a model trusts a list of tool names over a caveat in front of it.
+_READ_ONLY_NOTICE = """\
+## This server is running in READ-ONLY mode
+It cannot change anything in LibreNMS, whatever the user confirms: no write tool
+is registered. Changes must be made by an operator outside this server.
+
+"""
+
+_INSTRUCTIONS = """\
+This MCP server connects to the LibreNMS API. Its tools cover devices and
+device groups, ports and port groups, alerts, alert rules and templates,
+bills, event and system logs, routing, switching, health sensors, inventory,
+locations, services, Oxidized configurations, pollers and system
+information. The server configuration decides which of them you can call:
+your tool list is the authority, not this description.
+
+## Working with LibreNMS
+- Devices are referenced by hostname, IP address or numeric device ID.
+{short_names}
+- List tools cap their results with `limit`. When a result fills the limit,
+  raise it or narrow the query before drawing conclusions about totals.
+- Log time filters take a Unix timestamp or a datetime string."""
+
+_SHORT_NAMES_RESOLVED = """\
+- A bare short name (e.g. 'rtr1') resolves to the one device whose stored
+  hostname it names; a short name that matches several devices is refused."""
+
+_SHORT_NAMES_UNRESOLVED = """\
+- LibreNMS matches the stored hostname exactly, often a full FQDN, and not a
+  short name. When you only know part of a name, find the device first."""
+
+
+def _build_instructions() -> str:
+    """Assemble the server instructions for the configuration actually in force."""
+
+    notice = _READ_ONLY_NOTICE if LNMS_CONFIG.read_only_mode else ""
+    short_names = (
+        _SHORT_NAMES_RESOLVED
+        if LNMS_CONFIG.resolve_short_hostnames
+        else _SHORT_NAMES_UNRESOLVED
+    )
+    return notice + _INSTRUCTIONS.format(short_names=short_names)
+
+
 # Initialize FastMCP server
 mcp = FastMCP(
     name="LibreNMS MCP Server",
     version=__version__,
-    instructions=(
-        "This MCP server exposes tools for interacting with the LibreNMS API, supporting both read and write operations if not in read-only mode."
-    ),
+    instructions=_build_instructions(),
     auth=auth_provider,
 )
 
