@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.15.0](https://github.com/mhajder/librenms-mcp/compare/v1.14.0...v1.15.0) (2026-12-10)
+
+
+### 🚀 Features
+
+* **ports:** add port discards via port statistics ([#250](https://github.com/mhajder/librenms-mcp/issues/250)) ([443d469](https://github.com/mhajder/librenms-mcp/commit/443d469ca330a79e1a9289772b9a0fffba1146e9))
+
+
+### 📦 Build
+
+* **deps:** bump astral-sh/uv ([#245](https://github.com/mhajder/librenms-mcp/issues/245)) ([ca94d09](https://github.com/mhajder/librenms-mcp/commit/ca94d09395bfd4cef2c100a979647dec59b548c2))
+* **deps:** bump the uv-dependencies group across 1 directory with 3 updates ([#249](https://github.com/mhajder/librenms-mcp/issues/249)) ([1fde76f](https://github.com/mhajder/librenms-mcp/commit/1fde76fa074ac62eb4fec5917d40e0ad29e2cc26))
+
 ## [1.14.0](https://github.com/mhajder/librenms-mcp/compare/v1.13.0...v1.14.0) (2026-11-28)
 
 
