@@ -3066,6 +3066,8 @@ async def test_port_counters_summarizes_errors_and_discards(server):
             "discards": {"total": 5000, "delta": 600, "rate": 2},
             "unicast_pps": 1500,
             "non_unicast_pps": 12,
+            "broadcast_pps": None,
+            "multicast_pps": None,
             "bps": 1000000,
         },
         "out": {
@@ -3073,6 +3075,8 @@ async def test_port_counters_summarizes_errors_and_discards(server):
             "discards": {"total": 42, "delta": 3, "rate": 0},
             "unicast_pps": 900,
             "non_unicast_pps": 4,
+            "broadcast_pps": None,
+            "multicast_pps": None,
             "bps": 400000,
         },
         "discards_available": True,
@@ -3103,3 +3107,32 @@ async def test_port_counters_without_statistics_marks_discards_missing(
     assert result.data["out"]["non_unicast_pps"] is None
     assert result.data["in"]["errors"] == {"total": 10, "delta": 2, "rate": 0}
     assert "older than 26.6.0" in result.data["note"]
+
+
+@pytest.mark.asyncio
+async def test_port_counters_takes_non_unicast_from_broadcast_and_multicast(server):
+    """Devices with ifXTable often report the deprecated NUcast counter as 0."""
+    session, _, set_handler = server
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = _port_with(request).json()
+        body["port"][0]["statistics"][0].update(
+            {
+                "ifInNUcastPkts_rate": 0,
+                "ifOutNUcastPkts_rate": 0,
+                "ifInBroadcastPkts_rate": 14,
+                "ifInMulticastPkts_rate": 3,
+                "ifOutBroadcastPkts_rate": 2,
+                "ifOutMulticastPkts_rate": None,
+            }
+        )
+        return httpx2.Response(200, json=body)
+
+    set_handler(handler)
+    async with _borrow(session) as client:
+        result = await client.call_tool("port_counters", {"port_id": 7})
+    assert result.data["in"]["non_unicast_pps"] == 17
+    assert result.data["in"]["broadcast_pps"] == 14
+    assert result.data["in"]["multicast_pps"] == 3
+    assert result.data["out"]["non_unicast_pps"] == 2
+    assert result.data["out"]["multicast_pps"] is None

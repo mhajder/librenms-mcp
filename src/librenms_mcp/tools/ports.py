@@ -79,13 +79,33 @@ def _counter(source: dict, name: str) -> dict:
     }
 
 
+def _non_unicast_rate(stats: dict, way: str) -> int | None:
+    """
+    Return the non-unicast packet rate of one direction, or None if unknown.
+
+    ifIn/OutNUcastPkts is deprecated (RFC 2863) and many devices report it
+    as 0 while counting broadcast and multicast packets in ifXTable, so the
+    larger of the two is taken: broadcast plus multicast, or the legacy
+    counter for devices that only have that.
+    """
+    split = [
+        stats.get(f"if{way}{kind}Pkts_rate") for kind in ("Broadcast", "Multicast")
+    ]
+    known = [rate for rate in split if rate is not None]
+    candidates = [sum(known)] if known else []
+    legacy = stats.get(f"if{way}NUcastPkts_rate")
+    if legacy is not None:
+        candidates.append(legacy)
+    return max(candidates) if candidates else None
+
+
 def port_counters_summary(result: Any) -> Any:
     """
     Reduce a ports/{id}?with=statistics response to errors and discards.
 
-    Errors and unicast packets come from the port record, discards and
-    non-unicast packets from its statistics record. Responses without a port
-    (errors, unknown IDs) are returned unchanged.
+    Errors and unicast packets come from the port record; discards,
+    broadcast, multicast and non-unicast packets from its statistics record.
+    Responses without a port (errors, unknown IDs) are returned unchanged.
     """
     port = _first_port(result)
     if port is None:
@@ -105,8 +125,12 @@ def port_counters_summary(result: Any) -> Any:
             "errors": _counter(port, f"if{way}Errors"),
             "discards": None if stats is None else _counter(stats, f"if{way}Discards"),
             "unicast_pps": port.get(f"if{way}UcastPkts_rate"),
-            "non_unicast_pps": (
-                None if stats is None else stats.get(f"if{way}NUcastPkts_rate")
+            "non_unicast_pps": None if stats is None else _non_unicast_rate(stats, way),
+            "broadcast_pps": (
+                None if stats is None else stats.get(f"if{way}BroadcastPkts_rate")
+            ),
+            "multicast_pps": (
+                None if stats is None else stats.get(f"if{way}MulticastPkts_rate")
             ),
             "bps": None if octets is None else octets * 8,
         }
