@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/mhajder/librenms-mcp/compare/v1.15.0...v1.15.1) (2026-12-10)
+
+
+### 🐛 Bug Fixes
+
+* **ports:** count broadcast and multicast as non-unicast in port_counters ([#253](https://github.com/mhajder/librenms-mcp/issues/253)) ([0b18350](https://github.com/mhajder/librenms-mcp/commit/0b183505c1216fa57d7375cece03d59c3482f0af))
+
 ## [1.15.0](https://github.com/mhajder/librenms-mcp/compare/v1.14.0...v1.15.0) (2026-12-10)
 
 
