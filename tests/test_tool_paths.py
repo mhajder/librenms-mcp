@@ -1604,6 +1604,7 @@ async def test_location_names_without_a_slash_need_no_lookup(server):
         ),
         ("bill_get", {"bill_id": 9}, "bills", "Bill 9 does not exist"),
         ("port_get", {"port_id": 9}, "port", "Port 9 does not exist"),
+        ("port_counters", {"port_id": 9}, "port", "Port 9 does not exist"),
     ],
 )
 async def test_lookups_by_unknown_id_report_not_found(server, tool, args, key, message):
@@ -2581,6 +2582,14 @@ TOOL_REQUESTS = [
         "/api/v0/ports/5?with=vlans",
         None,
     ),
+    (
+        "port_get",
+        {"port_id": 5, "with_statistics": True},
+        "GET",
+        "/api/v0/ports/5?with=statistics",
+        None,
+    ),
+    ("port_counters", {"port_id": 5}, "GET", "/api/v0/ports/5?with=statistics", None),
     ("port_ip_info", {"port_id": 5}, "GET", "/api/v0/ports/5/ip", None),
     ("port_transceiver", {"port_id": 5}, "GET", "/api/v0/ports/5/transceiver", None),
     (
@@ -2956,3 +2965,141 @@ async def test_services_list_pages_an_unexpected_bare_list(server):
         "limit": 1,
         "offset": 0,
     }
+
+
+def _port_with(request: httpx2.Request) -> httpx2.Response:
+    """Answer ports/{id} like LibreNMS, adding the one relation asked for."""
+    port = {
+        "port_id": 7,
+        "device_id": 3,
+        "ifName": "Gi0/1",
+        "ifAlias": "uplink",
+        "ifOperStatus": "up",
+        "ifAdminStatus": "up",
+        "ifSpeed": 1000000000,
+        "ifInErrors": 10,
+        "ifInErrors_delta": 2,
+        "ifInErrors_rate": 0,
+        "ifOutErrors": 0,
+        "ifOutErrors_delta": 0,
+        "ifOutErrors_rate": 0,
+        "ifInUcastPkts_rate": 1500,
+        "ifOutUcastPkts_rate": 900,
+        "ifInOctets_rate": 125000,
+        "ifOutOctets_rate": 50000,
+        "poll_time": 1796900641,
+        "poll_period": 300,
+    }
+    relation = request.url.params.get("with")
+    if relation == "vlans":
+        port["vlans"] = [{"vlan": 10}]
+    elif relation == "statistics":
+        port["statistics"] = [
+            {
+                "port_id": 7,
+                "ifInDiscards": 5000,
+                "ifInDiscards_delta": 600,
+                "ifInDiscards_rate": 2,
+                "ifOutDiscards": 42,
+                "ifOutDiscards_delta": 3,
+                "ifOutDiscards_rate": 0,
+                "ifInNUcastPkts_rate": 12,
+                "ifOutNUcastPkts_rate": 4,
+            }
+        ]
+    return httpx2.Response(200, json={"status": "ok", "port": [port]})
+
+
+@pytest.mark.asyncio
+async def test_port_get_merges_vlans_and_statistics(server):
+    """LibreNMS loads one relation per request, so both need two requests."""
+    session, requests, set_handler = server
+    set_handler(_port_with)
+    async with _borrow(session) as client:
+        result = await client.call_tool(
+            "port_get", {"port_id": 7, "with_vlans": True, "with_statistics": True}
+        )
+    assert [str(r.url.params.get("with")) for r in requests] == ["vlans", "statistics"]
+    port = result.data["port"][0]
+    assert port["vlans"] == [{"vlan": 10}]
+    assert port["statistics"][0]["ifInDiscards_delta"] == 600
+
+
+@pytest.mark.asyncio
+async def test_port_get_reports_a_failed_second_relation(server):
+    session, _, set_handler = server
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.params.get("with") == "statistics":
+            return httpx2.Response(200, json={"status": "ok", "port": []})
+        return _port_with(request)
+
+    set_handler(handler)
+    async with _borrow(session) as client:
+        result = await client.call_tool(
+            "port_get", {"port_id": 7, "with_vlans": True, "with_statistics": True}
+        )
+    assert result.data == {"status": "error", "message": "Port 7 does not exist"}
+
+
+@pytest.mark.asyncio
+async def test_port_counters_summarizes_errors_and_discards(server):
+    session, _, set_handler = server
+    set_handler(_port_with)
+    async with _borrow(session) as client:
+        result = await client.call_tool("port_counters", {"port_id": 7})
+    assert result.data == {
+        "status": "ok",
+        "port": {
+            "port_id": 7,
+            "device_id": 3,
+            "ifName": "Gi0/1",
+            "ifAlias": "uplink",
+            "ifOperStatus": "up",
+            "ifAdminStatus": "up",
+            "ifSpeed": 1000000000,
+        },
+        "poll_time": 1796900641,
+        "poll_period": 300,
+        "in": {
+            "errors": {"total": 10, "delta": 2, "rate": 0},
+            "discards": {"total": 5000, "delta": 600, "rate": 2},
+            "unicast_pps": 1500,
+            "non_unicast_pps": 12,
+            "bps": 1000000,
+        },
+        "out": {
+            "errors": {"total": 0, "delta": 0, "rate": 0},
+            "discards": {"total": 42, "delta": 3, "rate": 0},
+            "unicast_pps": 900,
+            "non_unicast_pps": 4,
+            "bps": 400000,
+        },
+        "discards_available": True,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("statistics", [[], None])
+async def test_port_counters_without_statistics_marks_discards_missing(
+    server, statistics
+):
+    """No statistics row, or a LibreNMS older than 26.6.0 that ignores 'with'."""
+    session, _, set_handler = server
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = _port_with(request).json()
+        if statistics is None:
+            del body["port"][0]["statistics"]
+        else:
+            body["port"][0]["statistics"] = statistics
+        return httpx2.Response(200, json=body)
+
+    set_handler(handler)
+    async with _borrow(session) as client:
+        result = await client.call_tool("port_counters", {"port_id": 7})
+    assert result.data["discards_available"] is False
+    assert result.data["in"]["discards"] is None
+    assert result.data["out"]["non_unicast_pps"] is None
+    assert result.data["in"]["errors"] == {"total": 10, "delta": 2, "rate": 0}
+    assert "older than 26.6.0" in result.data["note"]

@@ -3,6 +3,7 @@ LibreNMS MCP Server Port Tools
 """
 
 from typing import Annotated
+from typing import Any
 
 from fastmcp.server.context import Context
 from pydantic import Field
@@ -18,6 +19,113 @@ from librenms_mcp.utils import paginate_list
 
 # The fields LibreNMS searches when ports/search is given only a search term.
 PORT_SEARCH_DEFAULT_FIELDS = "ifAlias,ifDescr,ifName"
+
+# Identity fields port_counters copies from the port record.
+PORT_COUNTERS_IDENTITY = (
+    "port_id",
+    "device_id",
+    "ifName",
+    "ifAlias",
+    "ifOperStatus",
+    "ifAdminStatus",
+    "ifSpeed",
+)
+
+
+def _first_port(result: Any) -> dict | None:
+    """Return the port record of a successful ports/{id} response, else None."""
+    if isinstance(result, dict) and result.get("status") == "ok":
+        ports = result.get("port")
+        if isinstance(ports, list) and ports and isinstance(ports[0], dict):
+            return ports[0]
+    return None
+
+
+async def _get_port(client: LibreNMSClient, port_id: int, relations: list[str]) -> Any:
+    """
+    Get a port by ID with the given relations ('vlans', 'statistics').
+
+    LibreNMS's ports/{id} loads a single relation per request ('with' must be
+    one of its allowed names), so each further relation is fetched separately
+    and merged into the first response's port record.
+    """
+    missing = f"Port {port_id} does not exist"
+    first = {"with": relations[0]} if relations else None
+    result = not_found_if_empty(
+        await client.get("ports", port_id, params=first), "port", missing
+    )
+    for relation in relations[1:]:
+        port = _first_port(result)
+        if port is None:
+            return result
+        extra = not_found_if_empty(
+            await client.get("ports", port_id, params={"with": relation}),
+            "port",
+            missing,
+        )
+        extra_port = _first_port(extra)
+        if extra_port is None:
+            return extra
+        port[relation] = extra_port.get(relation)
+    return result
+
+
+def _counter(source: dict, name: str) -> dict:
+    """Return a LibreNMS counter as its raw total, last-poll delta and rate."""
+    return {
+        "total": source.get(name),
+        "delta": source.get(f"{name}_delta"),
+        "rate": source.get(f"{name}_rate"),
+    }
+
+
+def port_counters_summary(result: Any) -> Any:
+    """
+    Reduce a ports/{id}?with=statistics response to errors and discards.
+
+    Errors and unicast packets come from the port record, discards and
+    non-unicast packets from its statistics record. Responses without a port
+    (errors, unknown IDs) are returned unchanged.
+    """
+    port = _first_port(result)
+    if port is None:
+        return result
+    statistics = port.get("statistics")
+    stats = (
+        statistics[0]
+        if isinstance(statistics, list)
+        and statistics
+        and isinstance(statistics[0], dict)
+        else None
+    )
+
+    def direction(way: str) -> dict:
+        octets = port.get(f"if{way}Octets_rate")
+        return {
+            "errors": _counter(port, f"if{way}Errors"),
+            "discards": None if stats is None else _counter(stats, f"if{way}Discards"),
+            "unicast_pps": port.get(f"if{way}UcastPkts_rate"),
+            "non_unicast_pps": (
+                None if stats is None else stats.get(f"if{way}NUcastPkts_rate")
+            ),
+            "bps": None if octets is None else octets * 8,
+        }
+
+    summary = {
+        "status": "ok",
+        "port": {key: port.get(key) for key in PORT_COUNTERS_IDENTITY},
+        "poll_time": port.get("poll_time"),
+        "poll_period": port.get("poll_period"),
+        "in": direction("In"),
+        "out": direction("Out"),
+        "discards_available": stats is not None,
+    }
+    if stats is None:
+        summary["note"] = (
+            "LibreNMS returned no port statistics: the device may not report "
+            "discards for this port, or LibreNMS is older than 26.6.0"
+        )
+    return summary
 
 
 def register_port_tools(mcp, config):
@@ -318,30 +426,85 @@ Available columns: port_id, device_id, ifDescr, ifName, ifAlias, ifType, ifSpeed
                 description="Add the port's VLAN memberships under 'vlans'",
             ),
         ] = False,
+        with_statistics: Annotated[
+            bool,
+            Field(
+                default=False,
+                description="Add the port's extended counters under 'statistics': "
+                "in/out discards, non-unicast, broadcast and multicast packets, "
+                "unknown protocols (LibreNMS 26.6.0 or later)",
+            ),
+        ] = False,
     ) -> dict:
         """
         Get port info from LibreNMS by port ID.
 
+        The port record holds traffic, unicast packet and error counters.
+        Discards and the other extended counters are only included with
+        with_statistics; for a compact errors-and-discards summary use
+        port_counters instead.
+
         Args:
             port_id (int): Port ID.
             with_vlans (bool): Add the port's VLAN memberships.
+            with_statistics (bool): Add the port's extended counters.
 
         Returns:
             dict: The JSON response from the API.
         """
-        params = {"with": "vlans"} if with_vlans else None
+        relations = [
+            name
+            for name, wanted in (("vlans", with_vlans), ("statistics", with_statistics))
+            if wanted
+        ]
         try:
             await ctx.info(f"Getting port {port_id}...")
 
             async with LibreNMSClient(config) as client:
-                return not_found_if_empty(
-                    await client.get("ports", port_id, params=params),
-                    "port",
-                    f"Port {port_id} does not exist",
-                )
+                return await _get_port(client, port_id, relations)
 
         except Exception as e:
             await ctx.error(f"Error port {port_id}: {e!s}")
+            return error_body(str(e))
+
+    @mcp.tool(
+        tags={"librenms", "ports", "read-only"},
+        annotations={
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    )
+    async def port_counters(port_id: Annotated[int, Field(ge=1)], ctx: Context) -> dict:
+        """
+        Get a port's error and discard counters, in and out, from the last poll.
+
+        Use this to check a port for errors, discards (drops from congestion,
+        QoS policing or buffer exhaustion) and packet rates. For each counter:
+        - total: the raw SNMP counter (it can wrap or reset on reboot)
+        - delta: how many were counted during the last poll period
+        - rate: delta per second over the last poll period
+
+        Discards come from LibreNMS's port statistics (LibreNMS 26.6.0 or
+        later). When the device does not report them, discards are null and
+        discards_available is false. For the trend over time, render
+        port_graph with graph_type 'errors', which shows errors and discards.
+
+        Args:
+            port_id (int): Port ID.
+
+        Returns:
+            dict: The port identity, poll timing and in/out counters.
+        """
+        try:
+            await ctx.info(f"Getting error and discard counters for port {port_id}...")
+
+            async with LibreNMSClient(config) as client:
+                result = await _get_port(client, port_id, ["statistics"])
+            return port_counters_summary(result)
+
+        except Exception as e:
+            await ctx.error(f"Error counters for port {port_id}: {e!s}")
             return error_body(str(e))
 
     @mcp.tool(

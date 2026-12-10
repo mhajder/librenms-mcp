@@ -256,7 +256,7 @@ def register_graph_tools(mcp, config):
             str,
             Field(
                 default="bits",
-                description="Graph type: 'bits' (traffic), 'upkts' (unicast packets), 'nupkts' (non-unicast packets), 'errors', or 'etherlike'. The LibreNMS names ('port_bits', ...) are accepted too.",
+                description="Graph type: 'bits' (traffic), 'upkts' (unicast packets), 'nupkts' (non-unicast packets), 'errors' (errors and discards), or 'etherlike'. The LibreNMS names ('port_bits', ...) are accepted too.",
             ),
         ] = "bits",
         from_time: FromField = None,

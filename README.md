@@ -290,7 +290,8 @@ MCP_TRANSPORT=stdio
 - `ports_search`: Search ports (general search)
 - `ports_search_field`: Search ports by a specific field
 - `ports_search_mac`: Search ports by MAC address
-- `port_get`: Get details for a specific port (`with_vlans` adds its VLANs)
+- `port_get`: Get details for a specific port (`with_vlans` adds its VLANs, `with_statistics` its discard, non-unicast, broadcast and multicast counters; statistics need LibreNMS 26.6.0 or later)
+- `port_counters`: Get a port's in/out errors and discards (total, last-poll delta and rate) with packet and bit rates
 - `port_fdb`: List MAC addresses learned on a port
 - `port_ip_info`: Get IP address information for a port
 - `port_transceiver`: Get transceiver information for a port
@@ -317,7 +318,7 @@ often is not). A LibreNMS release that ignores the request renders in its
 
 - `device_graphs_list`: List the graph types available for a device
 - `device_graph`: Render a device-level graph (e.g. `device_icmp_perf`)
-- `port_graph`: Render a per-port graph by interface name (`bits`, `upkts`, `nupkts`, `errors`, `etherlike`; the LibreNMS names such as `port_bits` are accepted too)
+- `port_graph`: Render a per-port graph by interface name (`bits`, `upkts`, `nupkts`, `errors` (errors and discards), `etherlike`; the LibreNMS names such as `port_bits` are accepted too)
 - `port_group_graph`: Render a traffic graph for one or more ports by port ID
 
 Interface names containing a slash (`Te2/7`) are sent percent-encoded, and some
