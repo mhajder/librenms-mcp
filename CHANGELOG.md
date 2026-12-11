@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.2](https://github.com/mhajder/librenms-mcp/compare/v1.15.1...v1.15.2) (2026-12-11)
+
+
+### 🐛 Bug Fixes
+
+* **server:** stop listing tools in the MCP instructions ([f85b489](https://github.com/mhajder/librenms-mcp/commit/f85b489438bb062d86a14e3b4069b8f671318cdd))
+
 ## [1.15.1](https://github.com/mhajder/librenms-mcp/compare/v1.15.0...v1.15.1) (2026-12-10)
 
 
