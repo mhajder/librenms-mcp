@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.15.2](https://github.com/mhajder/librenms-mcp/compare/v1.15.1...v1.15.2) (2026-12-20)
+
+
+### 🐛 Bug Fixes
+
+* **server:** stop listing tools in the MCP instructions ([f85b489](https://github.com/mhajder/librenms-mcp/commit/f85b489438bb062d86a14e3b4069b8f671318cdd))
+
+
+### 📦 Build
+
+* **deps:** bump the docker group across 1 directory with 2 updates ([#262](https://github.com/mhajder/librenms-mcp/issues/262)) ([55698bd](https://github.com/mhajder/librenms-mcp/commit/55698bd028044d5767fa0fd86524c60accadeb63))
+* **deps:** update dependencies ([7afee14](https://github.com/mhajder/librenms-mcp/commit/7afee1486e1ba0b29721f5611496ca9af633ece7))
+* require Python 3.12 or newer ([d707c32](https://github.com/mhajder/librenms-mcp/commit/d707c3260b45049b823c0eee57d8f33c49e99626))
+
 ## [1.15.1](https://github.com/mhajder/librenms-mcp/compare/v1.15.0...v1.15.1) (2026-12-10)
 
 
