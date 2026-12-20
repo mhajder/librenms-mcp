@@ -1,7 +1,6 @@
 import os
 from collections.abc import Callable
 from typing import Any
-from typing import TypeVar
 from urllib.parse import quote
 
 TRUTHY_VALUES = ("true", "1", "yes", "on")
@@ -119,12 +118,9 @@ def path_segment(value: str | int) -> str:
     return quote(text, safe="")
 
 
-_Number = TypeVar("_Number", int, float)
-
-
-def _env_number(
-    name: str, default: _Number, cast: Callable[[str], _Number], kind: str
-) -> _Number:
+def _env_number[Number: (int, float)](
+    name: str, default: Number, cast: Callable[[str], Number], kind: str
+) -> Number:
     """Read a numeric environment variable, treating a blank value as unset."""
     value = env_str(name)
     if value is None:

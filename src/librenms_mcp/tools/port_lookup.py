@@ -4,15 +4,12 @@ Port lookups shared by tools that address a port by interface name.
 
 from collections.abc import Awaitable
 from collections.abc import Callable
-from typing import TypeVar
 
 from fastmcp.exceptions import ToolError
 
 from librenms_mcp.librenms_client import LibreNMSClient
 from librenms_mcp.librenms_client import LibreNMSHTTPError
 from librenms_mcp.utils import unique_match
-
-T = TypeVar("T")
 
 
 class PortFallbackError(RuntimeError):
@@ -84,7 +81,7 @@ def _ambiguous(ifname: str, hostname: str, matches: list[dict]) -> str:
     )
 
 
-async def with_port_id_fallback(
+async def with_port_id_fallback[T](
     client: LibreNMSClient,
     hostname: str,
     ifname: str,
